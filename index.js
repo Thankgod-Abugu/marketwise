@@ -23,12 +23,12 @@ app.get("/login", (req, res) => {
 // revalidating username in backend
 // remember you used username1 not username
 /** 
-let isValid = false;
+let isValid = false; // pgemeka123 pg password
 let username1 = 123;
 const rules = {
     isEmpty: "",
     hasSpaces: " ",
-    validLength: /^.{8,12}$/,
+    validLength: /^.{8,16}$/,
     hasLowercase: /[a-z]/,
     hasUppercase: /[A-Z]/,
     hasNumber: /\d/,
@@ -45,7 +45,7 @@ if (username1 === rules.isEmpty) {
     console.log("username contains spaces");
     isValid = false;
 } else if (!rules.validLength.test(username1)) {
-    console.log("username is less than 8 or more than 12 characters");
+    console.log("username is less than 8 or more than 16 characters");
     isValid = false;
 } else if (!rules.hasLowercase.test(username1)) {
     console.log("username does not contain lower case letter");
@@ -70,9 +70,14 @@ app.post("/register", (req, res) => {
         // console.log(username + " " + password + " " + confirmPassword);
 
         // check for existence in db
+        // auto create an inceasing user_id example usr1, usr2
         // then send file to user
     } catch (error) {}
 });
+
+app.post("/login", (req, res)=>[
+    // check if user exists, then login user or redirect to login page
+])
 app.listen(port, () => {
     console.log(`server running on port ${port}`);
 });

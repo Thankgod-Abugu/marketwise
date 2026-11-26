@@ -1,3 +1,5 @@
 design.drawio
 notes.md
 node_modules
+.env
+schema.sql
