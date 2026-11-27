@@ -1,8 +1,11 @@
 import express from "express";
 import bodyParser from "body-parser";
+import db from "./db/db.js";
 
 const app = express();
 const port = 3000;
+// ask ai if using try catch here is necessary and is there need for db.disconnect()
+db.connect();
 
 // middlewares
 app.use(bodyParser.urlencoded({ extended: true }));
@@ -11,7 +14,7 @@ app.use(bodyParser.urlencoded({ extended: true }));
 app.set("view engine", "ejs"); // might remove this???
 
 // routes
-// add a welcome page
+// add a welcome or home page to routes
 app.get("/register", (req, res) => {
     res.render("register.ejs");
 });
@@ -64,22 +67,47 @@ if (username1 === rules.isEmpty) {
     isValid = true;
 }*/
 
-app.post("/register", (req, res) => {
+app.post("/register", async (req, res) => {
     try {
-        const { username, password, confirmPassword } = req.body;
-        // console.log(username + " " + password + " " + confirmPassword);
+        const { username, password } = req.body;
 
+        //if (isValid) {}
         // check for existence in db
-        // auto create an inceasing user_id example usr1, usr2
-        // then send file to user
-    } catch (error) {}
+        const findUser = await db.query(
+            "SELECT username FROM Auth_Table WHERE username = $1",
+            [username],
+        );
+
+        const userExist = findUser.rows.length === 1;
+
+        if (userExist) {
+            const errMsg = "user already exists";
+            // redirect to register page and add errMsg
+            res.redirect(`/register`);
+        } else {
+            // create user id for new user
+            const numOfRecords = (await db.query("SELECT sn from Auth_Table")).rows.length;
+            const newRecordNum = numOfRecords + 1;
+            const newUserId = "usr" + newRecordNum;
+
+            // insert user data into table
+            await db.query(
+                "INSERT INTO Auth_Table (user_id, username, password) VALUES ($1, $2, $3)",
+                [newUserId, username, password],
+            );
+
+            // sign in user and render home page
+            res.render("home.ejs");
+        }
+    } catch (error) {
+        console.log(error);
+    }
 });
 
-app.post("/login", (req, res)=>[
-    // check if user exists, then login user or redirect to login page
-])
+app.post("/login", (req, res) => [
+    // check if user exists, then login user, redirect to login page if invalid credentials
+]);
+
 app.listen(port, () => {
     console.log(`server running on port ${port}`);
 });
-
-// get data from ejs pages
