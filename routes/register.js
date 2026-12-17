@@ -1,13 +1,23 @@
 import express from "express";
 import db from "../db/db.js";
 import validator from "validator";
+import crypto from "node:crypto";
+import session from "express-session";
 
 const router = express.Router();
 
+router.use(
+    session({
+        secret: process.env.SESSION_SECRET, 
+        resave: false,
+        saveUninitialized: false,
+    }),
+);
+
 // GET /register
 router.get("/", (req, res) => {
-    // err message
-    res.render("register.ejs");
+    const errMsg = req.query.errMsg;
+    res.render("register.ejs", { message: errMsg });
 });
 // also create a db for most used password and do not allow user to use them
 
@@ -17,7 +27,6 @@ router.post("/", async (req, res) => {
         const { email, password } = req.body;
         // revalidating email in backend
         let validEmail = validator.isEmail(email);
-
         let validPassword = false;
         // password regex
         const passwordRules = {
@@ -31,52 +40,49 @@ router.post("/", async (req, res) => {
         };
         // revalidating password in backend
         if (password === passwordRules.isEmpty) {
-            //console.log("password is empty");
         } else if (typeof password !== "string") {
-            //console.log("password is not a string, it is " + typeof password);
         } else if (password.includes(passwordRules.hasSpaces)) {
-            //console.log("password contains spaces");
         } else if (!passwordRules.validLength.test(password)) {
-            //console.log("password is less than 8 or more than 24 characters");
         } else if (!passwordRules.hasLowercase.test(password)) {
-            //console.log("password does not contain lower case letter");
         } else if (!passwordRules.hasUppercase.test(password)) {
-            //console.log("password does not contain upper case letter");
         } else if (!passwordRules.hasNumber.test(password)) {
-            //console.log("password does not contain any number");
         } else if (!passwordRules.hasSymbol.test(password)) {
-            //console.log("password does not contain any special character");
         } else {
-            //console.log("password is valid");
             validPassword = true;
         }
         // check for valid email and password
         if (validEmail && validPassword) {
             // check for user existence in db
             const findUser = await db.query(
-                "SELECT username FROM Auth_Table WHERE username = $1",
-                [username],
+                "SELECT email FROM Auth_Table WHERE email = $1",
+                [email],
             );
-            // check user existence
             const userExist = findUser.rows.length === 1;
             if (userExist) {
                 const errMsg = "user already exists";
-                // redirect to register page and add errMsg
-                res.redirect(`/register`);
+                res.redirect(`/register?errMsg=${encodeURIComponent(errMsg)}`);
             } else {
-                // create user id for new user
-                const numOfRecords = (
-                    await db.query("SELECT sn from Auth_Table")
-                ).rows.length;
-                const newRecordNum = numOfRecords + 1;
-                const newUserId = "usr" + newRecordNum;
-                // insert user data into table
+                // send user email to verification table
                 await db.query(
-                    "INSERT INTO Auth_Table (user_id, username, password) VALUES ($1, $2, $3)",
-                    [newUserId, username, password],
+                    "INSERT INTO Email_Verification (email) VALUES ($1) ON CONFLICT (email) DO NOTHING",
+                    [email],
                 );
-                // sign in user and render home page
-                res.render("home.ejs");
+                // generate code for otp
+                const code = crypto
+                    .randomInt(0, 1000000)
+                    .toString()
+                    .padStart(6, "0");
+                // hash code and store in db, yet to be hashed
+                await db.query(
+                    "UPDATE Email_Verification SET code_hash = $1, expires_at = NOW() + INTERVAL '10 minutes', attempts = 0 WHERE email = $2",
+                    [code, email],
+                );
+                // save email and password address with session
+                // get expiry time send to frontend
+                req.session.pendingEmail = email;
+                req.session.sessionPassword = password;
+                // send user to email verification page
+                res.render("verifyemail.ejs");
             }
         } else {
             console.log("wrong data input");
@@ -85,6 +91,90 @@ router.post("/", async (req, res) => {
     } catch (error) {
         console.error(error.message);
         res.status(500).send("Something went wrong. Please try again.");
+    }
+});
+
+router.post("/verify-email", async (req, res) => {
+    try {
+        // get email address and password from session
+        const email = req.session.pendingEmail;
+        const password = req.session.sessionPassword;
+        // get otp from user input
+        const otp =
+            req.body.otp1 +
+            req.body.otp2 +
+            req.body.otp3 +
+            req.body.otp4 +
+            req.body.otp5 +
+            req.body.otp6;
+        // get code from db, only if not expired
+        const result = await db.query(
+            "SELECT code_hash, attempts FROM Email_Verification WHERE email = $1 AND expires_at > NOW()",
+            [email],
+        );
+        // return stops the function right there.
+        // Without it, the code keeps running after the response is sent.
+        // code expiry
+        if (result.rows.length === 0) {
+            // delete record
+            await db.query("DELETE FROM Email_Verification WHERE email = $1", [
+                email,
+            ]);
+            // redirect user to register page and send as a errMsg
+            const errMsg = "Code expired, try again";
+            return res.redirect(
+                `/register?errMsg=${encodeURIComponent(errMsg)}`,
+            );
+        }
+        // compare code
+        const code = result.rows[0].code_hash;
+        if (code === otp) {
+            // terminate session, or migrate to a logged in session cookie
+            // send data to auth table
+
+            // create user id for new user
+            const numOfRecords = (await db.query("SELECT sn from Auth_Table"))
+                .rows.length;
+            const newRecordNum = numOfRecords + 1;
+            const newUserId = "usr" + newRecordNum;
+            // insert user data into table
+            await db.query(
+                "INSERT INTO Auth_Table (user_id, email, password) VALUES ($1, $2, $3)",
+                [newUserId, email, password],
+            );
+            // delete record
+            await db.query("DELETE FROM Email_Verification WHERE email = $1", [
+                email,
+            ]);
+            // sign in user and render home page
+            res.render("home.ejs");
+        } else {
+            // update attempts and get the new count back
+            const updated = await db.query(
+                "UPDATE Email_Verification SET attempts = attempts + 1 WHERE email = $1 RETURNING attempts",
+                [email],
+            );
+            const attempts = updated.rows[0].attempts;
+            // checked right after the wrong guess
+            if (attempts >= 5) {
+                // delete record
+                await db.query(
+                    "DELETE FROM Email_Verification WHERE email = $1",
+                    [email],
+                );
+                // redirect to register page with the message
+                const errMsg = "attempts rate limit reached";
+                return res.redirect(
+                    `/register?errMsg=${encodeURIComponent(errMsg)}`,
+                );
+            }
+            const errMsg = "incorrect code";
+            const attemptsLeft = 5 - attempts;
+            // send error message
+            res.render("verifyemail.ejs", { error: { errMsg, attemptsLeft } });
+        }
+    } catch (error) {
+        console.log(error.message);
     }
 });
 

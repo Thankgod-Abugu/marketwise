@@ -19,7 +19,15 @@
     <br><br>
     <button type="submit">Verify</button>
   </form>
-
+  <br>
+    <h2>code expires in (countdown)</h2>
+  <br>
+  <% if (locals.error) { %>
+    <h2><%= error.attemptsLeft %> attempt(s) left</h2>
+    <h2><%= error.errMsg %></h2>
+    <% } else { %>
+      <h2>5 attempt(s) left</h2>
+        <% } %>
   <script>
     const boxes = document.querySelectorAll('.otp');
 
