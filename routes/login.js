@@ -1,5 +1,6 @@
 import express from "express";
 import db from "../db/db.js";
+import validator from "validator";
 
 const router = express.Router();
 
@@ -11,18 +12,12 @@ router.get("/", (req, res) => {
 // POST /login
 router.post("/", async (req, res) => {
     try {
-        const { username, password } = req.body;
-        // revalidating username and password in backend
-        let validUsername = false;
+        const { email, password } = req.body;
+        // revalidating email in backend
+        let validEmail = validator.isEmail(email);
+
         let validPassword = false;
-        const userNameRules = {
-            isEmpty: "",
-            hasSpaces: " ",
-            validLength: /^.{8,16}$/,
-            hasLowercase: /[a-z]/,
-            hasNumber: /\d/,
-            hasSymbol: /[^A-Za-z0-9]/,
-        };
+        // password regex
         const passwordRules = {
             isEmpty: "",
             hasSpaces: " ",
@@ -32,25 +27,6 @@ router.post("/", async (req, res) => {
             hasNumber: /\d/,
             hasSymbol: /[^A-Za-z0-9]/,
         };
-        // revalidating username
-        if (username === userNameRules.isEmpty) {
-            //console.log("username is empty");
-        } else if (typeof username !== "string") {
-            //console.log("username is not a string, it is " + typeof username);
-        } else if (username.includes(userNameRules.hasSpaces)) {
-            //console.log("username contains spaces");
-        } else if (!userNameRules.validLength.test(username)) {
-            //console.log("username is less than 8 or more than 16 characters");
-        } else if (!userNameRules.hasLowercase.test(username)) {
-            //console.log("username does not contain lower case letter");
-        } else if (!userNameRules.hasNumber.test(username)) {
-            //console.log("username does not contain any number");
-        } else if (userNameRules.hasSymbol.test(username)) {
-            //console.log("username contains symbol or special character");
-        } else {
-            //console.log("username is valid");
-            validUsername = true;
-        }
         // revalidating password
         if (password === passwordRules.isEmpty) {
             //console.log("password is empty");
@@ -73,7 +49,7 @@ router.post("/", async (req, res) => {
             validPassword = true;
         }
         // check for valid username and password
-        if (validUsername && validPassword) {
+        if (validEmail && validPassword) {
             const findUser = await db.query(
                 "SELECT username, password from Auth_table WHERE username = $1",
                 [username],

@@ -11,5 +11,11 @@
         <input type="text" name="password" id="password" placeholder="password">
         <button type="submit">signup</button>
     </form>
+    <br>
+            <% if(locals.message){ %>
+            <h2>
+                <%= message %>
+            </h2>
+            <% } %>
 </body>
 </html>

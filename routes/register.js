@@ -29,7 +29,6 @@ router.post("/", async (req, res) => {
             hasNumber: /\d/,
             hasSymbol: /[^A-Za-z0-9]/,
         };
-
         // revalidating password in backend
         if (password === passwordRules.isEmpty) {
             //console.log("password is empty");
