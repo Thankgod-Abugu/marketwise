@@ -19,6 +19,7 @@ app.get("/", (req, res) => {
 
 app.use("/register", registerRouter);
 app.use("/login", loginRouter);
+// work on post verify email
 
 // add a get /home page that will check if a session is opened
 // then in your routes redirect to that instead on render
