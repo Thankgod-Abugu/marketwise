@@ -19,13 +19,14 @@ app.get("/", (req, res) => {
 
 app.use("/register", registerRouter);
 app.use("/login", loginRouter);
+
+app.listen(port, () => {
+    console.log(`server running on port ${port}`);
+});
+
 // work on post verify email
 
 // add a get /home page that will check if a session is opened
 // then in your routes redirect to that instead on render
 // remember error handling if someone wants to asses the home page (check angela course for guidelines)
 // make successfully signin or login url look like this https://localhost:3000/username
-
-app.listen(port, () => {
-    console.log(`server running on port ${port}`);
-});

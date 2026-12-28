@@ -3,9 +3,19 @@ import db from "../db/db.js";
 import validator from "validator";
 import crypto from "node:crypto";
 import session from "express-session";
+import nodemailer from "nodemailer";
 
 const router = express.Router();
 
+// connection used to send emails
+const transporter = nodemailer.createTransport({
+    service: "gmail",
+    auth: {
+        user: process.env.EMAIL_USER,
+        pass: process.env.EMAIL_PASS,
+    }
+});
+// SESSION
 router.use(
     session({
         secret: process.env.SESSION_SECRET, 
@@ -77,6 +87,13 @@ router.post("/", async (req, res) => {
                     "UPDATE Email_Verification SET code_hash = $1, expires_at = NOW() + INTERVAL '10 minutes', attempts = 0 WHERE email = $2",
                     [code, email],
                 );
+                // send code through mail to user
+                await transporter.sendMail({
+                    from: process.env.EMAIL_USER,
+                    to: email,
+                    subject: "Your verification code",
+                    text: `Your verification code is ${code}. It expires in 10 minutes.`,
+                })
                 // save email and password address with session
                 // get expiry time send to frontend
                 req.session.pendingEmail = email;
@@ -99,6 +116,10 @@ router.post("/verify-email", async (req, res) => {
         // get email address and password from session
         const email = req.session.pendingEmail;
         const password = req.session.sessionPassword;
+        // if session expired
+        if (!email || !password) {
+            return res.redirect(`/register?errMsg=${encodeURIComponent("Session expired, start again")}`,);
+        }
         // get otp from user input
         const otp =
             req.body.otp1 +
@@ -146,6 +167,9 @@ router.post("/verify-email", async (req, res) => {
             await db.query("DELETE FROM Email_Verification WHERE email = $1", [
                 email,
             ]);
+            // NEW: clear the signup data from the session
+            delete req.session.pendingEmail;
+            delete req.session.sessionPassword;
             // sign in user and render home page
             res.render("home.ejs");
         } else {
@@ -175,7 +199,12 @@ router.post("/verify-email", async (req, res) => {
         }
     } catch (error) {
         console.log(error.message);
+        res.status(500).send("Something went wrong. Please try again.");
     }
 });
 
 export default router;
+
+
+// User ID generation is racy. SELECT sn ... .rows.length + 1 can produce duplicates if two signups happen at once, 
+// or after a row is deleted. Use a sequence or SERIAL/identity column in Postgres and generate the ID from that (or use crypto.randomUUID()).
