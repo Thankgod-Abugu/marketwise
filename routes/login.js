@@ -1,6 +1,7 @@
 import express from "express";
 import db from "../db/db.js";
 import validator from "validator";
+import bcrypt from "bcrypt";
 
 const router = express.Router();
 
@@ -40,14 +41,15 @@ router.post("/", async (req, res) => {
         if (validEmail && validPassword) {
             // check for user existence in db
             const findUser = await db.query(
-                "SELECT username, password from Auth_table WHERE username = $1",
-                [username],
+                "SELECT email, password from Auth_table WHERE email = $1",
+                [email],
             );
             const userExist = findUser.rows.length === 1;
             if (userExist) {
-                const dbPassword = findUser.rows[0].password;
                 // check password match
-                if (password === dbPassword) {
+                const passwordHash = findUser.rows[0].password;
+                const isMatch = await bcrypt.compare(password, passwordHash);
+                if (isMatch) {
                     res.render("home.ejs");
                 } else {
                     const errMsg = "Wrong password.";
@@ -68,3 +70,4 @@ router.post("/", async (req, res) => {
 });
 
 export default router;
+// open a session to store number of login attempts and put a rate limit
