@@ -14,7 +14,8 @@ router.get("/", (req, res) => {
 // POST /login
 router.post("/", async (req, res) => {
     try {
-        const { email, password } = req.body;
+        const email = req.body.email?.trim().toLowerCase() || "";
+        const password = req.body.password;
         // revalidating email and password in backend
         let validEmail = validator.isEmail(email);
         let validPassword = false;

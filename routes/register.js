@@ -36,7 +36,7 @@ router.get("/", (req, res) => {
 router.post("/", async (req, res) => {
     try {
         const email = req.body.email?.trim().toLowerCase() || "";
-        const password = req.body;
+        const password = req.body.password;
         // revalidating email and password in backend
         let validEmail = validator.isEmail(email);
         let validPassword = false;
@@ -77,20 +77,12 @@ router.post("/", async (req, res) => {
                     .toString()
                     .padStart(6, "0");
                 const codeHash = await bcrypt.hash(code, saltRounds);
-                // send user email to verification table
+                // send user email and other details to verification table
                 // new email: insert it. Email already waiting: replace the old code
                 await db.query(
                     "INSERT INTO Email_Verification (email, code_hash, expires_at, attempts) VALUES ($1, $2, NOW() + INTERVAL '10 minutes', 0) ON CONFLICT (email) DO UPDATE SET code_hash = EXCLUDED.code_hash, expires_at = EXCLUDED.expires_at,attempts = 0",
                     [email, codeHash],
                 );
-                // await db.query(
-                //     "INSERT INTO Email_Verification (email) VALUES ($1) ON CONFLICT (email) DO NOTHING",
-                //     [email],
-                // );
-                // await db.query(
-                //     "UPDATE Email_Verification SET code_hash = $1, expires_at = NOW() + INTERVAL '10 minutes', attempts = 0 WHERE email = $2",
-                //     [codeHash, email],
-                // );
                 // send code through mail to user
                 await transporter.sendMail({
                     from: process.env.EMAIL_USER,
@@ -105,7 +97,7 @@ router.post("/", async (req, res) => {
                     password,
                     saltRounds,
                 );
-                res.render("verifyemail.ejs");
+                res.render("verifyEmailRegistration.ejs");
             }
         } else {
             console.log("invalid email and password");
@@ -144,7 +136,7 @@ router.post("/verify-email", async (req, res) => {
         // return stops the function right there.
         // Without it, the code keeps running after the response is sent.
 
-        // if code expired delete record
+        // if code expired, delete record
         if (result.rows.length === 0) {
             await db.query("DELETE FROM Email_Verification WHERE email = $1", [
                 email,
@@ -174,7 +166,7 @@ router.post("/verify-email", async (req, res) => {
             await db.query("DELETE FROM Email_Verification WHERE email = $1", [
                 email,
             ]);
-            // clear the signup data from the session
+            // clear the data from the session
             delete req.session.pendingEmail;
             delete req.session.sessionPassword;
             // open a login session and sign in user
@@ -202,7 +194,7 @@ router.post("/verify-email", async (req, res) => {
             const errMsg = "Incorrect code.";
             const attemptsLeft = 5 - attempts;
             // send error message
-            res.render("verifyemail.ejs", { error: { errMsg, attemptsLeft } });
+            res.render("verifyEmailRegistration.ejs", { error: { errMsg, attemptsLeft } });
         }
     } catch (error) {
         console.log(error.message);
