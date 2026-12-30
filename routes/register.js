@@ -15,12 +15,12 @@ const transporter = nodemailer.createTransport({
     auth: {
         user: process.env.EMAIL_USER,
         pass: process.env.EMAIL_PASS,
-    }
+    },
 });
 // session
 router.use(
     session({
-        secret: process.env.SESSION_SECRET, 
+        secret: process.env.SESSION_SECRET,
         resave: false,
         saveUninitialized: false,
     }),
@@ -35,7 +35,8 @@ router.get("/", (req, res) => {
 // POST /register
 router.post("/", async (req, res) => {
     try {
-        const { email, password } = req.body;
+        const email = req.body.email?.trim().toLowerCase() || "";
+        const password = req.body;
         // revalidating email and password in backend
         let validEmail = validator.isEmail(email);
         let validPassword = false;
@@ -70,32 +71,40 @@ router.post("/", async (req, res) => {
                 const errMsg = "User already exists.";
                 res.redirect(`/register?errMsg=${encodeURIComponent(errMsg)}`);
             } else {
-                // send user email to verification table
-                await db.query(
-                    "INSERT INTO Email_Verification (email) VALUES ($1) ON CONFLICT (email) DO NOTHING",
-                    [email],
-                );
                 // generate code for otp, hash and store in db
                 const code = crypto
                     .randomInt(0, 1000000)
                     .toString()
                     .padStart(6, "0");
                 const codeHash = await bcrypt.hash(code, saltRounds);
+                // send user email to verification table
+                // new email: insert it. Email already waiting: replace the old code
                 await db.query(
-                    "UPDATE Email_Verification SET code_hash = $1, expires_at = NOW() + INTERVAL '10 minutes', attempts = 0 WHERE email = $2",
-                    [codeHash, email],
+                    "INSERT INTO Email_Verification (email, code_hash, expires_at, attempts) VALUES ($1, $2, NOW() + INTERVAL '10 minutes', 0) ON CONFLICT (email) DO UPDATE SET code_hash = EXCLUDED.code_hash, expires_at = EXCLUDED.expires_at,attempts = 0",
+                    [email, codeHash],
                 );
+                // await db.query(
+                //     "INSERT INTO Email_Verification (email) VALUES ($1) ON CONFLICT (email) DO NOTHING",
+                //     [email],
+                // );
+                // await db.query(
+                //     "UPDATE Email_Verification SET code_hash = $1, expires_at = NOW() + INTERVAL '10 minutes', attempts = 0 WHERE email = $2",
+                //     [codeHash, email],
+                // );
                 // send code through mail to user
                 await transporter.sendMail({
                     from: process.env.EMAIL_USER,
                     to: email,
                     subject: "Your verification code",
                     text: `Your verification code is ${code}. It expires in 10 minutes.`,
-                })
+                });
                 // save email and hashed password with session
                 // get expiry time send to frontend
                 req.session.pendingEmail = email;
-                req.session.passwordHash = await bcrypt.hash(password, saltRounds);
+                req.session.passwordHash = await bcrypt.hash(
+                    password,
+                    saltRounds,
+                );
                 res.render("verifyemail.ejs");
             }
         } else {
@@ -115,7 +124,9 @@ router.post("/verify-email", async (req, res) => {
         // if session expired
         if (!email || !passwordHash) {
             const errMsg = "Session expired, start again.";
-            return res.redirect(`/register?errMsg=${encodeURIComponent(errMsg)}`,);
+            return res.redirect(
+                `/register?errMsg=${encodeURIComponent(errMsg)}`,
+            );
         }
         // get otp from user input
         const otp =
@@ -149,11 +160,11 @@ router.post("/verify-email", async (req, res) => {
         const code = result.rows[0].code_hash;
         const isMatch = await bcrypt.compare(otp, code);
         if (isMatch) {
-            // create user id for new user
-            const numOfRecords = (await db.query("SELECT sn from Auth_Table"))
-                .rows.length;
-            const newRecordNum = numOfRecords + 1;
-            const newUserId = "usr" + newRecordNum;
+            const randomNum = crypto
+                .randomInt(0, 1000)
+                .toString()
+                .padStart(3, "0");
+            const newUserId = "usr" + randomNum;
             // insert user data into table
             await db.query(
                 "INSERT INTO Auth_Table (user_id, email, password) VALUES ($1, $2, $3)",
@@ -201,30 +212,5 @@ router.post("/verify-email", async (req, res) => {
 
 export default router;
 
-
-// User ID generation is racy. SELECT sn ... .rows.length + 1 can produce duplicates if two signups happen at once, 
-// or after a row is deleted. Use a sequence or SERIAL/identity column in Postgres and generate the ID from that (or use crypto.randomUUID()).
 // why can you still go back to a page after you have logged in or enteed verification code
 // how long does my session last
-
-// below is for new user id
-        // if (isMatch) {
-        //     // terminate session, or migrate to a logged in session cookie
-        //     // send data to auth table
-
-        //     // CHANGED: random ID, so two signups can't get the same one
-        //     const newUserId = crypto.randomUUID();
-        //     // insert user data into table
-        //     await db.query(
-        //         "INSERT INTO Auth_Table (user_id, email, password) VALUES ($1, $2, $3)",
-        //         [newUserId, email, passwordHash],
-        //     );
-        //     // delete record
-        //     await db.query("DELETE FROM Email_Verification WHERE email = $1", [
-        //         email,
-        //     ]);
-        //     // NEW: clear the signup data from the session
-        //     delete req.session.pendingEmail;
-        //     delete req.session.passwordHash;
-        //     // sign in user and render home page
-        //     res.render("home.ejs");
