@@ -7,6 +7,7 @@ import bcrypt from "bcrypt";
 import nodemailer from "nodemailer";
 
 const router = express.Router();
+const saltRounds = 12;
 
 // nodemailer connection
 const transporter = nodemailer.createTransport({
@@ -50,7 +51,7 @@ router.post("/", async (req, res) => {
                     .randomInt(0, 1000000)
                     .toString()
                     .padStart(6, "0");
-                const codeHash = await bcrypt.hash(code, 12);
+                const codeHash = await bcrypt.hash(code, saltRounds);
                 // send user email and other details to verification table
                 // new email: insert it. Email already waiting: replace the old code
                 await db.query(
@@ -177,8 +178,9 @@ router.post("/change-password", async (req, res) => {
         // get user detail and update password
         const email = req.session.pendingEmail;
         const newPassword = req.body.password;
+        const hashedPassword = await bcrypt.hash(newPassword, saltRounds);
         await db.query("UPDATE Auth_Table SET password = $1 WHERE email = $2", [
-            newPassword,
+            hashedPassword,
             email,
         ]);
         // redirect to login
